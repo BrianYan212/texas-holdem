@@ -1,0 +1,227 @@
+/* =========================================================================
+ * style.css —— 德州扑克可视化界面
+ * 全部本地生成，无外部字体/图片。浅色主题为主，牌桌用绿色毛毡。
+ * ========================================================================= */
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --felt: #1e6b4f;
+  --felt-dark: #164f3a;
+  --wood: #6b4226;
+  --panel: #ffffff;
+  --panel-2: #f4f6f9;
+  --text: #1a1a2e;
+  --muted: #6b7280;
+  --border: #d5dbe3;
+  --accent: #2b6cb0;
+  --danger: #d62839;
+  --gold: #e2b13c;
+  --win: #d62839;      /* 中国习惯：涨/赢 用红 */
+  --lose: #2f9e44;     /* 亏 用绿 */
+  --shadow: 0 2px 10px rgba(0,0,0,.12);
+}
+
+body {
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+  background: #eef1f5;
+  color: var(--text);
+  min-height: 100vh;
+  padding: 12px;
+}
+
+.app { max-width: 1180px; margin: 0 auto; }
+
+/* ---------- 顶栏 ---------- */
+.topbar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  padding: 10px 14px; margin-bottom: 12px; box-shadow: var(--shadow);
+}
+.topbar h1 { font-size: 18px; margin-right: auto; }
+.topbar .badge { font-size: 12px; color: var(--muted); background: var(--panel-2);
+  border: 1px solid var(--border); padding: 3px 8px; border-radius: 20px; }
+.btn {
+  font-size: 13px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--panel); color: var(--text); cursor: pointer; transition: .12s;
+}
+.btn:hover { background: var(--panel-2); }
+.btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.btn.primary:hover { filter: brightness(1.05); }
+.btn.warn { background: var(--danger); color: #fff; border-color: var(--danger); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+
+/* ---------- 主区 ---------- */
+.main { display: grid; grid-template-columns: 1fr 320px; gap: 12px; }
+@media (max-width: 960px) { .main { grid-template-columns: 1fr; } }
+
+/* ---------- 牌桌 ---------- */
+.table-wrap {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+  padding: 14px; box-shadow: var(--shadow);
+}
+.table {
+  position: relative;
+  height: 520px;
+  border-radius: 220px;
+  background: radial-gradient(ellipse at center, var(--felt) 0%, var(--felt-dark) 100%);
+  border: 14px solid var(--wood);
+  box-shadow: inset 0 0 60px rgba(0,0,0,.35);
+}
+@media (max-width: 700px) { .table { height: 640px; border-radius: 160px; } }
+
+/* 座位 */
+.seat {
+  position: absolute; width: 150px; transform: translate(-50%, -50%);
+  text-align: center;
+}
+.seat .plate {
+  background: rgba(255,255,255,.94); border-radius: 10px; padding: 6px 8px;
+  border: 2px solid transparent; box-shadow: 0 2px 6px rgba(0,0,0,.3);
+}
+.seat.active .plate { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(226,177,60,.4); }
+.seat.folded .plate { opacity: .5; filter: grayscale(.6); }
+.seat.eliminated .plate { opacity: .35; }
+.seat .name { font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 5px; justify-content: center; }
+.seat .avatar { font-size: 16px; }
+.seat .stack { font-size: 12px; color: var(--muted); }
+.seat .stack b { color: var(--text); }
+.seat .status {
+  font-size: 11px; margin-top: 2px; min-height: 14px; font-weight: 600;
+}
+.seat .status.fold { color: var(--danger); }
+.seat .status.allin { color: var(--gold); }
+.seat .status.check { color: var(--accent); }
+.seat .status.win { color: var(--win); }
+.seat .status.thinking { color: var(--accent); font-style: italic; }
+
+/* 座位牌 */
+.seat .cards { display: flex; gap: 3px; justify-content: center; margin-bottom: 4px; min-height: 60px; }
+.seat .cards .card-svg { width: 42px; height: 59px; }
+.seat.hero .cards .card-svg { width: 52px; height: 73px; }
+
+/* 本轮下注筹码显示 */
+.bet-chip {
+  position: absolute; transform: translate(-50%, -50%);
+  background: rgba(0,0,0,.55); color: #fff; font-size: 12px; font-weight: 700;
+  padding: 2px 8px; border-radius: 12px; border: 1px solid rgba(255,255,255,.3);
+}
+.bet-chip .coin { color: var(--gold); }
+
+/* 庄家/盲注标记 */
+.pos-badge {
+  position: absolute; transform: translate(-50%, -50%);
+  width: 24px; height: 24px; border-radius: 50%; font-size: 11px; font-weight: 800;
+  display: flex; align-items: center; justify-content: center; color: #222;
+  box-shadow: 0 1px 3px rgba(0,0,0,.4); z-index: 5;
+}
+.pos-D { background: #fff; }
+.pos-SB { background: #8ecae6; }
+.pos-BB { background: #ffb703; }
+
+/* 中央：公共牌 + 底池 */
+.center {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  text-align: center; width: 340px;
+}
+.community { display: flex; gap: 5px; justify-content: center; min-height: 84px; margin-bottom: 8px; }
+.community .card-svg { width: 56px; height: 78px; box-shadow: 0 2px 5px rgba(0,0,0,.3); border-radius: 7px; }
+.pot-display { color: #fff; }
+.pot-display .main-pot { font-size: 18px; font-weight: 800; }
+.pot-display .main-pot .coin { color: var(--gold); }
+.pot-display .side-pots { font-size: 12px; opacity: .9; margin-top: 3px; }
+.street-tag {
+  display: inline-block; margin-top: 6px; font-size: 12px; color: #fff;
+  background: rgba(0,0,0,.35); padding: 2px 10px; border-radius: 12px;
+}
+
+/* ---------- 侧栏 ---------- */
+.side { display: flex; flex-direction: column; gap: 12px; }
+.card-box {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  padding: 12px; box-shadow: var(--shadow);
+}
+.card-box h3 { font-size: 13px; margin-bottom: 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+
+/* 行动区 */
+.controls { display: flex; flex-direction: column; gap: 10px; }
+.info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 12px; }
+.info-grid .k { color: var(--muted); }
+.info-grid .v { font-weight: 700; text-align: right; }
+.action-row { display: flex; gap: 6px; }
+.next-hand-btn { width: 100%; padding: 11px 0; font-weight: 700; font-size: 14px; }
+.action-row .btn { flex: 1; padding: 10px 0; font-weight: 700; }
+.btn.fold { border-color: var(--danger); color: var(--danger); }
+.btn.call { border-color: var(--accent); color: var(--accent); }
+.btn.raise { background: var(--gold); border-color: var(--gold); color: #3a2c00; }
+.btn.allin { background: var(--danger); color: #fff; border-color: var(--danger); }
+
+.raise-controls { display: flex; flex-direction: column; gap: 8px; }
+.raise-slider { display: flex; align-items: center; gap: 8px; }
+.raise-slider input[type=range] { flex: 1; }
+.raise-amount { display: flex; align-items: center; gap: 6px; }
+.raise-amount input { width: 90px; padding: 6px; border: 1px solid var(--border); border-radius: 6px; font-size: 14px; }
+.quick-sizes { display: flex; flex-wrap: wrap; gap: 5px; }
+.quick-sizes .btn { font-size: 11px; padding: 5px 8px; flex: 0 0 auto; }
+.disabled-reason { font-size: 11px; color: var(--danger); min-height: 14px; }
+
+/* 教学面板 */
+.teach { font-size: 12px; line-height: 1.7; }
+.teach .row { display: flex; justify-content: space-between; gap: 8px; }
+.teach .row .k { color: var(--muted); }
+.teach .hint { margin-top: 6px; padding: 6px 8px; background: #fff8e1; border: 1px solid #f0e0a0; border-radius: 6px; color: #6b5900; }
+
+/* 战绩表 */
+.scores table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.scores th, .scores td { padding: 4px 6px; text-align: left; border-bottom: 1px solid var(--border); }
+.scores td.net.pos { color: var(--win); font-weight: 700; }
+.scores td.net.neg { color: var(--lose); font-weight: 700; }
+
+/* 行动历史 */
+.history-log { max-height: 220px; overflow-y: auto; font-size: 12px; line-height: 1.6; }
+.history-log .line { padding: 2px 0; border-bottom: 1px dashed #eee; }
+.history-log .st { color: var(--muted); font-size: 11px; }
+
+/* ---------- 弹窗 ---------- */
+.modal-mask {
+  position: fixed; inset: 0; background: rgba(0,0,0,.5); display: none;
+  align-items: center; justify-content: center; z-index: 100; padding: 20px;
+}
+.modal-mask.show { display: flex; }
+.modal {
+  background: var(--panel); border-radius: 14px; max-width: 700px; width: 100%;
+  max-height: 85vh; overflow-y: auto; box-shadow: 0 10px 40px rgba(0,0,0,.3);
+}
+.modal .head { display: flex; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.modal .head h2 { font-size: 16px; margin-right: auto; }
+.modal .body { padding: 16px 18px; font-size: 13px; line-height: 1.7; }
+.modal .body pre { background: var(--panel-2); padding: 10px; border-radius: 8px; overflow-x: auto; font-size: 11px; white-space: pre-wrap; word-break: break-all; }
+.modal .body .ok { color: var(--lose); font-weight: 700; }
+.modal .body .bad { color: var(--danger); font-weight: 700; }
+.modal .body h4 { margin: 12px 0 4px; }
+.modal .body .kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px; }
+.modal .body .kv .k { color: var(--muted); }
+.close-x { cursor: pointer; font-size: 20px; color: var(--muted); background: none; border: none; }
+
+.result-line { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.result-line .win-tag { color: var(--win); font-weight: 700; }
+.showdown-hand { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.showdown-hand .card-svg { width: 36px; height: 50px; }
+
+.tests-output { font-size: 12px; }
+.tests-output .t { padding: 3px 0; border-bottom: 1px dashed #eee; }
+.tests-output .pass::before { content: "✓ "; color: var(--lose); font-weight: 700; }
+.tests-output .fail::before { content: "✗ "; color: var(--danger); font-weight: 700; }
+
+/* 倒计时视觉（非强制） */
+.timer-ring {
+  position: absolute; top: -6px; left: 50%; transform: translateX(-50%);
+  width: 100%; height: 3px; background: linear-gradient(90deg, var(--gold), transparent);
+  border-radius: 2px; animation: shrink 12s linear forwards;
+}
+@keyframes shrink { from { width: 100%; } to { width: 0%; } }
+
+.foot { text-align: center; color: var(--muted); font-size: 11px; margin-top: 12px; }
+.spinner { display:inline-block; width:14px;height:14px;border:2px solid #ccc;border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;vertical-align:middle;}
+@keyframes spin{to{transform:rotate(360deg);}}

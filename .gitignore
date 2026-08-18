@@ -1,0 +1,8 @@
+# 开发/依赖，无需纳入部署
+node_modules/
+.DS_Store
+*.log
+
+# 开发期测试脚本（不影响游戏运行；如需保留可删掉下面两行）
+js/node_test.js
+js/dom_smoke.js
