@@ -51,7 +51,32 @@ python3 -m http.server 8000
 
 ---
 
+## 二·五、部署到 GitHub Pages（免费托管）
+
+本项目是纯静态站点，仓库已内置 `.github/workflows/deploy.yml`，推送到 GitHub 后自动发布。git 仓库已初始化并完成首个提交，**你只需三步**：
+
+```bash
+# 1. 在 GitHub 网页新建一个空仓库（例如 texas-holdem），不要勾选 README
+
+# 2. 在本项目目录关联远端并推送（把 <你的用户名>/<仓库名> 换成实际值）
+cd poker
+git remote add origin https://github.com/<你的用户名>/<仓库名>.git
+git push -u origin main
+
+# 3. 打开仓库 Settings → Pages → Build and deployment → Source 选择 "GitHub Actions"
+```
+
+推送后 Actions 会自动构建，约 1 分钟后访问：
+`https://<你的用户名>.github.io/<仓库名>/`
+
+> - 若你已安装 GitHub CLI，可用 `gh repo create <仓库名> --public --source=. --push` 一步完成建库+推送。
+> - 仍是**纯前端离线运行**，Pages 只是把静态文件托管出来，运行时不发任何后端/模型请求。
+> - `.gitignore` 已排除开发用的 `node_test.js` / `dom_smoke.js`（不影响游戏），如想一并托管可删掉对应两行后 `git add -A && git commit`。
+
+---
+
 ## 三、功能说明
+
 
 - **五人无限注德州扑克**：1 真人 + 4 电脑，初始筹码 100，小盲 1 / 大盲 2。
 - **完整位置系统**：Button / SB / BB / UTG / CO，按钮每手顺时针移动，淘汰玩家自动跳过，单挑（Heads-up）时按钮=小盲且行动顺序正确。
