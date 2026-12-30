@@ -62,7 +62,8 @@ const UI = (function () {
     game.on('actorChanged', function () { renderAll(); });
     game.on('aiThinking', function (p) {
       thinking = p.playerIndex;
-      setTurnState(game.players[thinking].name + ' 思考中');
+      const prefix = game.players[0].folded ? '观战 · ' : '';
+      setTurnState(prefix + game.players[thinking].name + ' 思考中');
       renderAll();
     });
     game.on('awaitHuman', function (p) {
@@ -405,7 +406,6 @@ const UI = (function () {
     const you = game.players[0];
 
     el.btnFold.disabled = legal.actions.indexOf('fold') < 0;
-    el.btnFold.title = legal.reasons.fold || '';
 
     // Check / Call 按钮
     if (legal.canCheck) {

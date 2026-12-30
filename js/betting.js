@@ -22,16 +22,9 @@ const Betting = (function () {
     const toCall = Math.max(0, gs.currentBet - player.streetContribution);
     const stack = player.stack;
     const reasons = {};
-    const actions = [];
+    const actions = ['fold'];
 
     const canCheck = toCall === 0;
-
-    // FOLD：任何需要跟注时可弃牌；不需要跟注时弃牌无意义但仍允许（通常隐藏）
-    if (toCall > 0) {
-      actions.push('fold');
-    } else {
-      reasons.fold = '无需跟注时通常选择过牌';
-    }
 
     // CHECK
     if (canCheck) {

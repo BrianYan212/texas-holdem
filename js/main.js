@@ -83,7 +83,15 @@ const Main = (function () {
     });
     el.btnRestartMatch.addEventListener('click', restart);
     el.btnNextHand.addEventListener('click', nextHand);
-    game.on('handComplete', function () { el.btnNextHand.disabled = false; });
+    game.on('handComplete', function (p) {
+      el.btnNextHand.disabled = false;
+      if (p.results.reason !== 'fold' || el.btnNextHand.hidden) return;
+      const lastFold = p.gs.actionHistory.findLast(function (action) { return action.type === 'fold'; });
+      if (lastFold?.playerIndex !== 0) return;
+      window.setTimeout(function () {
+        if (game.gs === p.gs && !el.modalMask.open) nextHand();
+      }, 1500);
+    });
     document.getElementById('teachToggle').addEventListener('change', function (e) {
       game.teaching = e.target.checked;
       UI.renderAll();
