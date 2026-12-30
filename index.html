@@ -3,131 +3,162 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>五人无限注德州扑克（离线可验证）</title>
-  <link rel="stylesheet" href="style.css">
+  <meta name="theme-color" content="#101713">
+  <title>德州牌桌 · 五人无限注</title>
+  <link rel="icon" href="favicon.png" type="image/png">
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <div class="app">
-
-  <!-- 顶栏 -->
-  <div class="topbar">
-    <h1>♠ 五人无限注德州扑克</h1>
-    <span class="badge">手 <span id="handId">#0</span></span>
-    <span class="badge" title="本手牌堆的 SHA-256 承诺值（牌局中只公开承诺，不公开种子）">承诺 <span id="commitment">-</span></span>
-    <label class="toggle"><input type="checkbox" id="teachToggle"> 教学模式</label>
-    <button class="btn" id="btnSave">保存</button>
-    <button class="btn" id="btnExport">导出JSON</button>
-    <button class="btn" id="btnImport">导入JSON</button>
-    <input type="file" id="importFile" accept="application/json" style="display:none">
-    <label class="toggle">思考<select id="speedSelect" style="padding:4px;border:1px solid #d5dbe3;border-radius:6px;font-size:12px">
-      <option value="1000">快 1s</option>
-      <option value="2000" selected>正常 2s</option>
-      <option value="3500">慢 3.5s</option>
-    </select></label>
-    <button class="btn" id="btnHistory">历史/回放</button>
-    <button class="btn" id="btnTests">自动测试</button>
-    <button class="btn" id="btnRandomTest">随机性测试</button>
-    <button class="btn warn" id="btnClear">清除数据</button>
-    <button class="btn primary" id="btnRestart">重新开始整场</button>
-  </div>
-
-  <div class="main">
-    <!-- 牌桌 -->
-    <div class="table-wrap">
-      <div class="table" id="table">
-        <div class="center">
-          <div class="community" id="community"></div>
-          <div class="pot-display" id="potDisplay"></div>
-          <div class="street-tag" id="streetTag">翻牌前</div>
-        </div>
-        <!-- 座位由 JS 动态生成 -->
-      </div>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">♠</span>
+      <div><h1>德州牌桌</h1><p>五人无限注德州扑克</p></div>
     </div>
-
-    <!-- 侧栏 -->
-    <div class="side">
-      <!-- 行动区 -->
-      <div class="card-box">
-        <h3>你的行动</h3>
-        <div class="controls">
-          <div class="info-grid" id="infoBar"></div>
-
-          <button class="btn primary next-hand-btn" id="btnNextHand" style="display:none">▶ 开始下一局</button>
-
-          <div class="action-row">
-            <button class="btn fold" id="btnFold">弃牌</button>
-            <button class="btn call" id="btnCheckCall">过牌/跟注</button>
+    <div class="top-actions">
+      <button class="btn" id="btnHistory">历史与回放</button>
+      <details class="settings" id="settings">
+        <summary class="btn"><span aria-hidden="true">⚙</span> 设置</summary>
+        <div class="settings-panel">
+          <label class="setting-row">教学模式 <input type="checkbox" id="teachToggle"></label>
+          <label class="setting-row">电脑思考速度
+            <select id="speedSelect">
+              <option value="1000">快 · 1 秒</option>
+              <option value="2000" selected>正常 · 2 秒</option>
+              <option value="3500">慢 · 3.5 秒</option>
+            </select>
+          </label>
+          <div class="settings-actions">
+            <button class="btn" id="btnSave">保存进度</button>
+            <button class="btn" id="btnExport">导出 JSON</button>
+            <button class="btn" id="btnImport">导入 JSON</button>
+            <button class="btn" id="btnTests">自动测试</button>
+            <button class="btn" id="btnRandomTest">随机性测试</button>
+            <button class="btn warn" id="btnClear">清除存档</button>
           </div>
+          <input type="file" id="importFile" accept="application/json" hidden>
+          <button class="btn warn" id="btnRestart">重新开始整场</button>
+        </div>
+      </details>
+    </div>
+  </header>
 
-          <div class="raise-controls">
+  <main class="main">
+    <section class="table-wrap" aria-labelledby="tableTitle">
+      <div class="table-header">
+        <h2 id="tableTitle">五人牌桌</h2>
+        <div class="table-meta">
+          <span>盲注 <b id="blinds">¥1 / ¥2</b></span>
+          <span>手牌 <b id="handId">#0</b></span>
+        </div>
+      </div>
+      <div class="table" id="table">
+        <div class="felt" aria-hidden="true"></div>
+        <div class="deck" id="deck" aria-hidden="true">♠</div>
+        <div class="center">
+          <div class="pot-display" id="potDisplay">
+            <span class="chip-icon" aria-hidden="true"></span>
+            <span>底池</span>
+            <b id="potAmount">¥0</b>
+          </div>
+          <div class="community" id="community" aria-label="公共牌">
+            <div class="board-slot"></div><div class="board-slot"></div><div class="board-slot"></div>
+            <div class="board-slot"></div><div class="board-slot"></div>
+          </div>
+          <div class="side-pots" id="sidePots" hidden></div>
+        </div>
+        <div class="motion-layer" id="motionLayer" aria-hidden="true"></div>
+      </div>
+      <div class="table-footer">
+        <ol class="street-track" id="streetTrack" aria-label="牌局阶段">
+          <li data-street="preflop">翻牌前</li><li data-street="flop">翻牌</li>
+          <li data-street="turn">转牌</li><li data-street="river">河牌</li>
+          <li data-street="showdown">摊牌</li>
+        </ol>
+        <span class="commitment" title="本手牌堆的 SHA-256 承诺值">牌堆承诺 <code id="commitment">—</code></span>
+      </div>
+    </section>
+
+    <div class="side">
+      <section class="card-box action-box" aria-labelledby="actionTitle">
+        <div class="section-heading"><h2 id="actionTitle">你的行动</h2><span id="turnState" class="turn-state" role="status">准备发牌</span></div>
+        <div class="controls">
+          <dl class="info-grid" id="infoBar"></dl>
+          <div class="action-row">
+            <button class="btn fold" id="btnFold" disabled>弃牌</button>
+            <button class="btn call" id="btnCheckCall" disabled>过牌 / 跟注</button>
+          </div>
+          <div class="raise-controls" id="quickSizes">
+            <div class="raise-heading">
+              <label class="raise-title" for="raiseInput">加注金额</label>
+              <button class="btn max-raise" data-frac="max" disabled>填入上限</button>
+            </div>
             <div class="raise-slider">
-              <input type="range" id="raiseSlider" min="0" max="100" value="0">
+              <input type="range" id="raiseSlider" min="0" max="100" value="0" aria-label="加注金额" disabled>
             </div>
             <div class="raise-amount">
-              <span style="font-size:12px;color:#6b7280">加注到 ¥</span>
-              <input type="number" id="raiseInput" value="0">
-              <button class="btn raise" id="btnRaise" style="flex:1">加注</button>
+              <div class="amount-field"><span aria-hidden="true">¥</span><input type="number" id="raiseInput" min="0" step="1" value="0" disabled></div>
+              <button class="btn raise" id="btnRaise" disabled>加注</button>
             </div>
-            <div class="quick-sizes" id="quickSizes">
-              <button class="btn" data-frac="0.333">1/3 底池</button>
-              <button class="btn" data-frac="0.5">1/2 底池</button>
-              <button class="btn" data-frac="0.667">2/3 底池</button>
-              <button class="btn" data-frac="1">1 底池</button>
-              <button class="btn" data-frac="2.5bb">2.5BB</button>
-              <button class="btn" data-frac="3bb">3BB</button>
-              <button class="btn" data-frac="allin">All-in</button>
+            <div class="quick-sizes" role="group" aria-label="快捷加注">
+              <button class="btn" data-frac="0.333" disabled>⅓ 底池</button>
+              <button class="btn" data-frac="0.5" disabled>½ 底池</button>
+              <button class="btn" data-frac="0.667" disabled>⅔ 底池</button>
+              <button class="btn" data-frac="1" disabled>1 底池</button>
+              <button class="btn" data-frac="2.5bb" disabled>2.5 BB</button>
+              <button class="btn" data-frac="3bb" disabled>3 BB</button>
             </div>
-            <div class="action-row">
-              <button class="btn allin" id="btnAllin" style="flex:1">All-in</button>
-            </div>
+            <button class="btn allin" id="btnAllin" disabled>全下</button>
             <div class="disabled-reason" id="reason"></div>
           </div>
         </div>
-      </div>
+        <div class="hand-summary" id="handSummary" hidden>
+          <span class="summary-mark" aria-hidden="true">♠</span>
+          <p id="summaryWinners"></p>
+          <div class="summary-actions">
+            <button class="btn primary" id="btnNextHand" hidden>开始下一手 <span aria-hidden="true">→</span></button>
+            <button class="btn primary" id="btnRestartMatch" hidden>重新开始整场</button>
+            <button class="btn" id="btnResult">查看结算明细</button>
+          </div>
+        </div>
+      </section>
 
-      <!-- 教学面板 -->
-      <div class="card-box" id="teachBox" style="display:none"></div>
+      <section class="card-box" id="teachBox" hidden></section>
 
-      <!-- 战绩 -->
-      <div class="card-box scores">
-        <h3>总战绩</h3>
-        <table>
-          <thead><tr><th>玩家</th><th>筹码</th><th>净盈亏</th><th>赢得手数</th></tr></thead>
-          <tbody id="scoresBody"></tbody>
-        </table>
-      </div>
-
-      <!-- 行动历史 -->
-      <div class="card-box">
-        <h3>本手行动历史</h3>
-        <div class="history-log" id="historyLog"></div>
-      </div>
+      <section class="card-box history-box">
+        <h2>本手行动记录</h2>
+        <div class="history-log" id="historyLog" tabindex="0"></div>
+      </section>
     </div>
-  </div>
 
-  <div class="foot">完全离线运行 · 无任何网络请求 · 每手固定牌堆 + SHA-256 承诺 + 事后可验证 · 中国习惯：盈利红色 / 亏损绿色</div>
+    <section class="card-box scores">
+      <h2>总战绩</h2>
+      <table>
+        <thead><tr><th scope="col">玩家</th><th scope="col">筹码</th><th scope="col">净盈亏</th><th scope="col">赢得手数</th></tr></thead>
+        <tbody id="scoresBody"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <footer class="foot"><span><span aria-hidden="true">●</span> 单机离线</span><span>牌局结束后可验证牌堆</span></footer>
 </div>
 
-<!-- 弹窗 -->
-<div class="modal-mask" id="modalMask">
-  <div class="modal">
-    <div class="head"><h2 id="modalTitle"></h2><button class="close-x" id="modalClose">✕</button></div>
-    <div id="modalBody"></div>
-  </div>
-</div>
+<dialog class="modal" id="modalMask" aria-labelledby="modalTitle">
+  <div class="head"><h2 id="modalTitle"></h2><button class="close-x" id="modalClose" aria-label="关闭">×</button></div>
+  <div id="modalBody"></div>
+</dialog>
 
-<!-- 模块（顺序即依赖顺序） -->
 <script src="js/rng.js"></script>
-<script src="js/cards.js"></script>
+<script src="js/cards.js?v=2"></script>
 <script src="js/evaluator.js"></script>
 <script src="js/pots.js"></script>
 <script src="js/betting.js"></script>
 <script src="js/profile.js"></script>
 <script src="js/ai.js"></script>
-<script src="js/engine.js"></script>
+<script src="js/engine.js?v=2"></script>
 <script src="js/storage.js"></script>
 <script src="js/tests.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/main.js"></script>
+<script src="js/ui.js?v=2"></script>
+<script src="js/main.js?v=2"></script>
 </body>
 </html>

@@ -61,32 +61,30 @@ const Cards = (function () {
   // -------------------- SVG 牌面 --------------------
   function cardSVG(card, opts) {
     opts = opts || {};
-    const w = opts.w || 60, h = opts.h || 84;
     const color = SUIT_COLOR[card.suit];
     const label = RANK_LABEL[card.rank];
     const sym = SUIT_SYMBOL[card.suit];
-    const fs = card.rank === 10 ? 15 : 18;
+    const corner = '<text x="7" y="19" font-size="' + (card.rank === 10 ? 13 : 16) + '" font-weight="700">' + label +
+      '</text><text x="8" y="31" font-size="12">' + sym + '</text>';
     return (
-      '<svg class="card-svg" viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '" xmlns="http://www.w3.org/2000/svg">' +
-      '<rect x="1" y="1" width="' + (w - 2) + '" height="' + (h - 2) + '" rx="7" ry="7" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>' +
-      '<text x="6" y="20" font-family="Arial, sans-serif" font-size="' + fs + '" font-weight="700" fill="' + color + '">' + label + '</text>' +
-      '<text x="6" y="36" font-family="Arial, sans-serif" font-size="14" fill="' + color + '">' + sym + '</text>' +
-      '<text x="' + (w / 2) + '" y="' + (h / 2 + 12) + '" text-anchor="middle" font-family="Arial, sans-serif" font-size="30" fill="' + color + '">' + sym + '</text>' +
-      '<text x="' + (w - 6) + '" y="' + (h - 8) + '" text-anchor="end" font-family="Arial, sans-serif" font-size="' + fs + '" font-weight="700" fill="' + color + '" transform="rotate(180 ' + (w - 6) + ' ' + (h - 14) + ')">' + label + '</text>' +
-      '</svg>'
+      '<svg class="card-svg" viewBox="0 0 60 84" width="' + (opts.w || 60) + '" height="' + (opts.h || 84) +
+        '" role="img" aria-label="' + cardToString(card) + '" xmlns="http://www.w3.org/2000/svg">' +
+      '<rect x=".5" y=".5" width="59" height="83" rx="6" fill="#f8f2e6" stroke="#cabb9f"/>' +
+      '<g font-family="Georgia, serif" fill="' + color + '">' + corner +
+      '<text x="31" y="57" text-anchor="middle" font-size="36">' + sym + '</text>' +
+      '<g transform="rotate(180 30 42)">' + corner + '</g></g></svg>'
     );
   }
 
-  function cardBackSVG(opts) {
-    opts = opts || {};
-    const w = opts.w || 60, h = opts.h || 84;
+  function cardBackSVG() {
     return (
-      '<svg class="card-svg" viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '" xmlns="http://www.w3.org/2000/svg">' +
-      '<rect x="1" y="1" width="' + (w - 2) + '" height="' + (h - 2) + '" rx="7" ry="7" fill="#2b5876" stroke="#1a3a52" stroke-width="1"/>' +
-      '<rect x="6" y="6" width="' + (w - 12) + '" height="' + (h - 12) + '" rx="4" ry="4" fill="none" stroke="#7fb3d5" stroke-width="1.5" stroke-dasharray="3 2"/>' +
-      '<circle cx="' + (w / 2) + '" cy="' + (h / 2) + '" r="10" fill="#4e7ea8"/>' +
-      '<text x="' + (w / 2) + '" y="' + (h / 2 + 5) + '" text-anchor="middle" font-family="Arial" font-size="14" fill="#e8f0f8">\u2663</text>' +
-      '</svg>'
+      '<svg class="card-svg" viewBox="0 0 60 84" width="60" height="84" role="img" aria-label="盖牌" xmlns="http://www.w3.org/2000/svg">' +
+      '<rect x=".5" y=".5" width="59" height="83" rx="6" fill="#f0ddba" stroke="#908061"/>' +
+      '<rect x="4" y="4" width="52" height="76" rx="4" fill="#173a2b"/>' +
+      '<path d="M6 23 23 6 M6 35 35 6 M6 47 47 6 M6 59 54 11 M6 71 54 23 M12 78 54 36 M24 78 54 48 M36 78 54 60 M48 78 54 72" fill="none" stroke="#41634b"/>' +
+      '<rect x="8" y="8" width="44" height="68" rx="3" fill="none" stroke="#a4814f"/>' +
+      '<path d="m30 22 14 20-14 20-14-20z" fill="#214434" stroke="#d6b37d"/>' +
+      '<text x="30" y="48" text-anchor="middle" font-family="Georgia, serif" font-size="20" fill="#eac68d">♠</text></svg>'
     );
   }
 

@@ -24,6 +24,7 @@ const Engine = (function () {
   function createGame(options) {
     options = options || {};
     const listeners = {};
+    let handRequest = 0;
 
     const game = {
       players: [],
@@ -57,6 +58,8 @@ const Engine = (function () {
 
     // -------------------- 初始化玩家 --------------------
     game.init = function () {
+      handRequest++;
+      game.gs = null;
       const aiKeys = ['A', 'B', 'C', 'D'];
       game.players = [];
       // 座位 0 = 真人
@@ -123,6 +126,7 @@ const Engine = (function () {
         emit('gameOver', { winner: game.players[active[0]] });
         return null;
       }
+      const request = ++handRequest;
       game.handId++;
 
       // 1) 生成唯一 128 位种子（去重）
@@ -145,6 +149,7 @@ const Engine = (function () {
       // 4) 承诺哈希
       const commitmentInput = 'handId:' + game.handId + '|seed:' + seed + '|deck:' + deckStr;
       const commitment = await RNG.sha256Hex(commitmentInput);
+      if (request !== handRequest) return null;
 
       // 位置计算
       const positions = computePositions(active, game.buttonIndex);
@@ -422,7 +427,7 @@ const Engine = (function () {
       const jitter = Math.floor((gs.aiPrngs[p.aiKey].nextFloat() - 0.5) * base * 0.4); // ±20%
       const delay = game.autoMode ? 0 : Math.max(400, base + jitter);
       const run = function () {
-        if (gs.handComplete) return;
+        if (gs !== game.gs || gs.handComplete) return;
         // 若局面已变化（该玩家已非当前行动者），放弃这次调度
         if (gs.currentPlayerIndex !== idx) return;
         const decision = AI.decide(ctx);
@@ -632,6 +637,7 @@ const Engine = (function () {
 
     // -------------------- 进入下一阶段 --------------------
     function nextStreet(gs) {
+      if (gs !== game.gs || gs.handComplete) return;
       // 把本轮下注归集到底池（重建 potList）
       collectToPots(gs);
 
@@ -932,6 +938,8 @@ const Engine = (function () {
 
     // -------------------- 存档序列化 --------------------
     game.serialize = function () {
+      // 存档从新手牌继续，所以正在进行的手牌需要返还已投入的筹码。
+      const inProgress = game.gs && !game.gs.handComplete;
       return {
         version: 1,
         buttonIndex: game.buttonIndex,
@@ -941,7 +949,8 @@ const Engine = (function () {
         startStack: game.startStack,
         players: game.players.map(function (p) {
           return {
-            id: p.id, name: p.name, type: p.type, stack: p.stack,
+            id: p.id, name: p.name, type: p.type,
+            stack: p.stack + (inProgress ? p.totalContribution : 0),
             eliminated: p.eliminated, aiKey: p.aiKey,
             statistics: p.statistics,
             strategyState: p.strategyState
@@ -954,6 +963,7 @@ const Engine = (function () {
     };
     game.load = function (data) {
       if (!data) return false;
+      game.init();
       game.buttonIndex = data.buttonIndex || 0;
       game.handId = data.handId || 0;
       game.smallBlind = data.smallBlind || SMALL_BLIND;
@@ -964,7 +974,6 @@ const Engine = (function () {
       game.humanProfile = data.humanProfile || Profiles.createProfile('you');
       // 恢复玩家
       if (data.players && data.players.length) {
-        game.init();
         data.players.forEach(function (sp, i) {
           const p = game.players[i];
           if (!p) return;

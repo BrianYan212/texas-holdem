@@ -11,10 +11,8 @@ const Main = (function () {
   function boot() {
     cacheEls();
     game = Engine.createGame({ teaching: false });
-    UI.init(game, el);        // 先订阅事件，再 init，确保收到 'init' 事件渲染座位
+    UI.init(game, el);
     game.init();
-    UI.renderSeats();         // 双保险：显式渲染一次座位
-    UI.renderScores();
     bindTopbar();
     // 若有本地存档，询问是否读取
     if (Storage.hasLocal()) {
@@ -33,13 +31,24 @@ const Main = (function () {
       table: $('table'),
       community: $('community'),
       potDisplay: $('potDisplay'),
-      streetTag: $('streetTag'),
+      deck: $('deck'),
+      motionLayer: $('motionLayer'),
+      potAmount: $('potAmount'),
+      sidePots: $('sidePots'),
+      streetTrack: $('streetTrack'),
+      turnState: $('turnState'),
+      handSummary: $('handSummary'),
+      summaryWinners: $('summaryWinners'),
+      controls: document.querySelector('.controls'),
+      blinds: $('blinds'),
       infoBar: $('infoBar'),
       handId: $('handId'),
       commitment: $('commitment'),
       btnFold: $('btnFold'),
       btnCheckCall: $('btnCheckCall'),
       btnNextHand: $('btnNextHand'),
+      btnRestartMatch: $('btnRestartMatch'),
+      btnResult: $('btnResult'),
       btnRaise: $('btnRaise'),
       btnAllin: $('btnAllin'),
       raiseSlider: $('raiseSlider'),
@@ -50,24 +59,34 @@ const Main = (function () {
       scoresBody: $('scoresBody'),
       historyLog: $('historyLog'),
       modalMask: $('modalMask'),
+      modalClose: $('modalClose'),
       modalTitle: $('modalTitle'),
       modalBody: $('modalBody')
     };
   }
 
   function bindTopbar() {
-    document.getElementById('btnRestart').addEventListener('click', restart);
-    // 牌桌上的「下一局」按钮：仅本手结束后可用
-    el.btnNextHand.addEventListener('click', function () { UI.closeModal(); nextHand(); });
-    game.on('handComplete', function () {
-      const alive = game.players.filter(function (p) { return !p.eliminated; });
-      el.btnNextHand.style.display = (alive.length >= 2) ? '' : 'none';
-      el.btnNextHand.disabled = false;
+    const settings = document.getElementById('settings');
+    const settingsButton = settings.querySelector('summary');
+    document.addEventListener('click', function (e) {
+      if (settings.open && !settings.contains(e.target)) settings.open = false;
     });
-    game.on('handStart', function () { el.btnNextHand.style.display = 'none'; });
-    game.on('gameOver', function () { el.btnNextHand.style.display = 'none'; });
+    settings.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && settings.open) {
+        settings.open = false;
+        settingsButton.focus();
+      }
+    });
+    document.getElementById('btnRestart').addEventListener('click', function () {
+      settings.open = false;
+      restart();
+    });
+    el.btnRestartMatch.addEventListener('click', restart);
+    el.btnNextHand.addEventListener('click', nextHand);
+    game.on('handComplete', function () { el.btnNextHand.disabled = false; });
     document.getElementById('teachToggle').addEventListener('change', function (e) {
       game.teaching = e.target.checked;
+      UI.renderAll();
     });
     document.getElementById('speedSelect').addEventListener('change', function (e) {
       game.thinkTime = parseInt(e.target.value, 10) || 2000;
@@ -86,9 +105,11 @@ const Main = (function () {
       if (!f) return;
       Storage.importJSONFile(f).then(function (data) {
         game.load(data);
-        UI.renderSeats(); UI.renderScores();
-        alert('导入成功，手数 #' + game.handId + '。点击「下一手」继续。');
-        openHandBrowser();
+        UI.renderSeats();
+        UI.renderScores();
+        settings.open = false;
+        e.target.value = '';
+        startHand();
       }).catch(function (err) { alert('导入失败：' + err); });
     });
     document.getElementById('btnClear').addEventListener('click', function () {
@@ -98,11 +119,19 @@ const Main = (function () {
       }
     });
     document.getElementById('btnHistory').addEventListener('click', openHandBrowser);
-    document.getElementById('btnTests').addEventListener('click', runTests);
-    document.getElementById('btnRandomTest').addEventListener('click', runRandomTest);
-    document.getElementById('modalClose').addEventListener('click', UI.closeModal);
-    document.getElementById('modalMask').addEventListener('click', function (e) {
-      if (e.target === el.modalMask) UI.closeModal();
+    document.getElementById('btnTests').addEventListener('click', function () {
+      settings.open = false;
+      runTests();
+    });
+    document.getElementById('btnRandomTest').addEventListener('click', function () {
+      settings.open = false;
+      runRandomTest();
+    });
+    el.modalClose.addEventListener('click', UI.closeModal);
+    el.modalMask.addEventListener('click', function (e) {
+      if (e.target !== el.modalMask) return;
+      const rect = el.modalMask.getBoundingClientRect();
+      if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) UI.closeModal();
     });
   }
 
@@ -111,15 +140,14 @@ const Main = (function () {
   }
   function nextHand() {
     const alive = game.players.filter(function (p) { return !p.eliminated; });
-    if (alive.length < 2) return;
-    game.startHand();
+    if (alive.length < 2 || !game.gs || !game.gs.handComplete || el.btnNextHand.disabled) return;
+    el.btnNextHand.disabled = true;
+    startHand();
   }
   function restart() {
     if (!confirm('重新开始整场比赛？当前进度将被重置。')) return;
     game.resetMatch();
-    UI.renderSeats();
-    UI.renderScores();
-    game.startHand();
+    startHand();
   }
 
   // -------------------- 验证本手 --------------------

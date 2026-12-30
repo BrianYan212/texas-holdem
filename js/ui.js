@@ -8,24 +8,15 @@
 const UI = (function () {
   'use strict';
 
-  let game = null;
-  let el = {};
-  let seatPositions = [];
+  let game;
+  let el;
+  let seats = [];
   let currentLegal = null;
-  let raiseTo = 0;
-
-  // 5 个座位在椭圆上的相对位置（%）——座位0(真人)固定底部中央
-  const SEAT_LAYOUT = [
-    { x: 50, y: 92 },   // 0 hero 底部
-    { x: 92, y: 62 },   // 1 右下
-    { x: 82, y: 16 },   // 2 右上
-    { x: 18, y: 16 },   // 3 左上
-    { x: 8,  y: 62 }    // 4 左下
-  ];
-  // 下注筹码位置（朝桌心偏移）
-  const BET_LAYOUT = [
-    { x: 50, y: 74 }, { x: 74, y: 58 }, { x: 68, y: 30 }, { x: 32, y: 30 }, { x: 26, y: 58 }
-  ];
+  let readyAt = 0;
+  let controlsTimer;
+  let thinking = -1;
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const lastActions = new Map();
 
   function init(g, elements) {
     game = g;
@@ -35,173 +26,347 @@ const UI = (function () {
   }
 
   function bindEngineEvents() {
-    game.on('init', function () { renderSeats(); renderScores(); });
-    game.on('handStart', function (p) { el.handId.textContent = '#' + p.handId; el.commitment.textContent = short(p.commitment); });
-    game.on('street', function () { renderAll(); });
-    game.on('action', function () { renderAll(); renderHistory(); });
-    game.on('actorChanged', function (p) { currentLegal = p.legal; renderAll(); });
-    game.on('aiThinking', function (p) { showThinking(p.playerIndex); });
-    game.on('awaitHuman', function (p) { currentLegal = p.legal; setupHumanControls(p.legal); renderTeaching(p.legal); renderAll(); });
-    game.on('handComplete', function (p) { disableControls(); renderAll(); renderScores(); showResult(p.gs, p.results); });
-    game.on('gameOver', function (p) { showGameOver(p.winner); });
-  }
-
-  // -------------------- 座位渲染 --------------------
-  function renderSeats() {
-    const table = el.table;
-    // 清除旧座位
-    table.querySelectorAll('.seat, .bet-chip, .pos-badge').forEach(function (n) { n.remove(); });
-    game.players.forEach(function (p, i) {
-      const seat = document.createElement('div');
-      seat.className = 'seat' + (i === 0 ? ' hero' : '');
-      seat.id = 'seat-' + i;
-      seat.style.left = SEAT_LAYOUT[i].x + '%';
-      seat.style.top = SEAT_LAYOUT[i].y + '%';
-      seat.innerHTML = seatInner(p, i);
-      table.appendChild(seat);
+    game.on('init', function () {
+      resetPresentation();
+      renderSeats();
+      renderScores();
     });
-  }
-
-  function seatInner(p, i) {
-    const cards = renderHoleCards(p, i);
-    const avatar = p.avatar ? '<span class="avatar">' + p.avatar + '</span>' : '';
-    return (
-      '<div class="cards">' + cards + '</div>' +
-      '<div class="plate">' +
-        '<div class="name">' + avatar + escapeHtml(p.name) + '</div>' +
-        '<div class="stack">筹码 <b>¥' + p.stack + '</b></div>' +
-        '<div class="status" id="status-' + i + '"></div>' +
-      '</div>'
-    );
-  }
-
-  function renderHoleCards(p, i) {
-    if (p.eliminated) return '';
-    if (!p.holeCards || p.holeCards.length === 0) return '';
-    if (i === 0 || (game.gs && game.gs.handComplete && !p.folded && game.gs.result && game.gs.result.showdown)) {
-      // 真人始终可见；摊牌后展示未弃牌者
-      return p.holeCards.map(function (c) { return Cards.cardSVG(c); }).join('');
-    }
-    return p.holeCards.map(function () { return Cards.cardBackSVG(); }).join('');
-  }
-
-  // 显示某座位「思考中…」
-  function showThinking(idx) {
-    renderAll();
-    const st = document.getElementById('status-' + idx);
-    if (st) { st.className = 'status thinking'; st.textContent = '思考中…'; }
-    const seat = document.getElementById('seat-' + idx);
-    if (seat) seat.classList.add('active');
-  }
-
-  // -------------------- 全量渲染 --------------------
-  function renderAll() {    const gs = game.gs;
-    if (!gs) return;
-
-    // 座位状态
-    game.players.forEach(function (p, i) {
-      const seat = document.getElementById('seat-' + i);
-      if (!seat) return;
-      seat.classList.toggle('active', i === gs.currentPlayerIndex && !gs.handComplete && !p.folded);
-      seat.classList.toggle('folded', p.folded);
-      seat.classList.toggle('eliminated', p.eliminated);
-      // 更新牌与筹码
-      const cardsEl = seat.querySelector('.cards');
-      if (cardsEl) cardsEl.innerHTML = renderHoleCards(p, i);
-      const stackEl = seat.querySelector('.stack b');
-      if (stackEl) stackEl.textContent = '¥' + p.stack;
-      // 状态文字
-      const st = document.getElementById('status-' + i);
-      if (st) {
-        st.className = 'status';
-        if (p.eliminated) { st.textContent = '已淘汰'; }
-        else if (p.folded) { st.textContent = '弃牌'; st.classList.add('fold'); }
-        else if (p.allIn) { st.textContent = 'ALL-IN'; st.classList.add('allin'); }
-        else { st.textContent = ''; }
+    game.on('handStart', startPresentation);
+    game.on('street', function (p) {
+      disableControls();
+      thinking = -1;
+      lastActions.clear();
+      if (p.street !== 'preflop') {
+        collectBetMotion();
+        revealCommunity(p.gs);
+        setTurnState('发公共牌');
       }
+      renderAll();
     });
-
-    // 下注筹码
-    el.table.querySelectorAll('.bet-chip, .pos-badge').forEach(function (n) { n.remove(); });
-    game.players.forEach(function (p, i) {
-      if (p.streetContribution > 0 && !p.eliminated) {
-        const chip = document.createElement('div');
-        chip.className = 'bet-chip';
-        chip.style.left = BET_LAYOUT[i].x + '%';
-        chip.style.top = BET_LAYOUT[i].y + '%';
-        chip.innerHTML = '<span class="coin">●</span> ' + p.streetContribution;
-        el.table.appendChild(chip);
+    game.on('action', function (p) {
+      disableControls();
+      thinking = -1;
+      lastActions.set(p.playerIndex, p.label);
+      renderAll();
+      const seat = seats[p.playerIndex];
+      if (p.amount > 0) {
+        sendChip(seat.plate, seat.bet);
+      } else if (p.action === 'fold') {
+        seat.cards.querySelectorAll('.card-svg').forEach(function (card) {
+          animate(card, [{ transform: 'translateY(0)' }, { transform: 'translateY(8px) scale(.9)' }],
+            { duration: 230, easing: 'ease-out' });
+        });
       }
+      renderHistory();
     });
-
-    // 位置标记
-    if (gs.positions) {
-      addBadge(gs.positions.button, 'D', 'pos-D');
-      if (!gs.positions.heads) {
-        addBadge(gs.positions.sb, 'SB', 'pos-SB');
-        addBadge(gs.positions.bb, 'BB', 'pos-BB');
+    game.on('actorChanged', function () { renderAll(); });
+    game.on('aiThinking', function (p) {
+      thinking = p.playerIndex;
+      setTurnState(game.players[thinking].name + ' 思考中');
+      renderAll();
+    });
+    game.on('awaitHuman', function (p) {
+      const enable = function () {
+        if (game.gs !== p.gs || p.gs.handComplete) return;
+        setupHumanControls(p.legal);
+        renderAll();
+        setTurnState('轮到你了', true);
+      };
+      const wait = reduceMotion.matches ? 0 : readyAt - performance.now();
+      if (wait > 0) {
+        setTurnState('发牌中');
+        controlsTimer = window.setTimeout(enable, wait);
       } else {
-        addBadge(gs.positions.sb, 'SB', 'pos-SB');
-        addBadge(gs.positions.bb, 'BB', 'pos-BB');
+        enable();
       }
-    }
-
-    // 公共牌
-    el.community.innerHTML = gs.communityCards.map(function (c) { return Cards.cardSVG(c); }).join('');
-
-    // 底池
-    renderPots(gs);
-
-    // 阶段
-    el.streetTag.textContent = streetName(gs.street);
-
-    // 信息栏
-    renderInfoBar(gs);
+    });
+    game.on('handComplete', presentResult);
+    game.on('gameOver', function (p) {
+      el.btnNextHand.hidden = true;
+      el.btnRestartMatch.hidden = false;
+      el.controls.hidden = true;
+      el.handSummary.hidden = false;
+      el.btnResult.hidden = !game.gs;
+      if (p.winner) el.summaryWinners.textContent = p.winner.name + ' 赢得整场比赛';
+      setTurnState('比赛结束');
+    });
   }
 
-  function addBadge(seatIndex, text, cls) {
-    if (seatIndex == null || seatIndex < 0) return;
-    const badge = document.createElement('div');
-    badge.className = 'pos-badge ' + cls;
+  function resetPresentation() {
+    disableControls();
+    readyAt = 0;
+    thinking = -1;
+    lastActions.clear();
+    el.motionLayer.replaceChildren();
+    el.community.querySelectorAll('.board-slot').forEach(function (slot) { slot.replaceChildren(); });
+    el.historyLog.replaceChildren();
+    el.potAmount.textContent = '¥0';
+    el.sidePots.hidden = true;
+    el.handSummary.hidden = true;
+    el.btnRestartMatch.hidden = true;
+    el.btnResult.hidden = false;
+    el.summaryWinners.textContent = '';
+    el.controls.hidden = false;
+    el.infoBar.replaceChildren();
+    el.streetTrack.querySelectorAll('li').forEach(function (step) {
+      step.classList.remove('past');
+      step.removeAttribute('aria-current');
+    });
+    setTurnState('准备发牌');
+  }
+
+  function startPresentation(p) {
+    resetPresentation();
+    el.handId.textContent = '#' + p.handId;
+    el.blinds.textContent = '¥' + game.gs.smallBlind + ' / ¥' + game.gs.bigBlind;
+    el.commitment.textContent = short(p.commitment);
+    el.commitment.title = p.commitment;
+
+    const order = seats.slice(p.positions.sb).concat(seats.slice(0, p.positions.sb)).filter(function (seat) {
+      return game.players[seat.index].holeCards.length > 0;
+    });
+    seats.forEach(function (seat) {
+      seat.node.classList.remove('showdown');
+      seat.cards.replaceChildren();
+      seat.positions.replaceChildren();
+      if (seat.index === p.positions.button) addBadge(seat, 'D', '庄家');
+      if (seat.index === p.positions.sb) addBadge(seat, 'SB', '小盲');
+      if (seat.index === p.positions.bb) addBadge(seat, 'BB', '大盲');
+    });
+    order.forEach(function (seat) {
+      const visible = seat.index === 0;
+      const cards = game.players[seat.index].holeCards.map(function (card) { return renderCard(card, visible); });
+      seat.cards.append(...cards);
+    });
+    [0, 1].forEach(function (round) {
+      order.forEach(function (seat, i) {
+        dealCard(seat.cards.children[round], (i + round * order.length) * 40, seat.index === 0);
+      });
+    });
+    renderAll();
+    renderHistory();
+    [p.positions.sb, p.positions.bb].forEach(function (index) {
+      if (!seats[index].bet.hidden) sendChip(seats[index].plate, seats[index].bet, 150);
+    });
+  }
+
+  function renderSeats() {
+    seats.forEach(function (seat) { seat.node.remove(); seat.bet.remove(); });
+    seats = game.players.map(function (p, i) {
+      const node = document.createElement('div');
+      node.className = 'seat' + (i === 0 ? ' hero' : '');
+      node.id = 'seat-' + i;
+      node.dataset.seat = i;
+      node.innerHTML = '<div class="cards"></div><div class="plate">' +
+        '<span class="avatar" aria-hidden="true">' + escapeHtml(p.avatar || '♠') + '</span>' +
+        '<div><div class="name">' + escapeHtml(p.name) + '</div><div class="stack"></div></div>' +
+        '<div class="positions"></div><div class="status"></div></div>';
+      const bet = document.createElement('div');
+      bet.className = 'bet-chip';
+      bet.dataset.seat = i;
+      bet.hidden = true;
+      bet.innerHTML = '<span class="chip-icon" aria-hidden="true"></span><span></span>';
+      el.table.append(node, bet);
+      return {
+        index: i, node: node, bet: bet, cards: node.querySelector('.cards'),
+        plate: node.querySelector('.plate'), stack: node.querySelector('.stack'),
+        status: node.querySelector('.status'), positions: node.querySelector('.positions'),
+        betAmount: bet.lastElementChild
+      };
+    });
+  }
+
+  function addBadge(seat, text, label) {
+    const badge = document.createElement('span');
+    badge.className = 'pos-badge pos-' + text;
     badge.textContent = text;
-    // 放在座位旁
-    const lx = SEAT_LAYOUT[seatIndex].x;
-    const ly = SEAT_LAYOUT[seatIndex].y;
-    badge.style.left = (lx + (lx > 50 ? -14 : 14)) + '%';
-    badge.style.top = (ly + (ly > 50 ? -14 : 14)) + '%';
-    el.table.appendChild(badge);
+    badge.title = label;
+    seat.positions.appendChild(badge);
+  }
+
+  function renderCard(card, visible) {
+    const template = document.createElement('template');
+    template.innerHTML = visible ? Cards.cardSVG(card) : Cards.cardBackSVG();
+    return template.content.firstElementChild;
+  }
+
+  function revealCommunity(gs) {
+    el.community.querySelectorAll('.board-slot').forEach(function (slot, i) {
+      if (slot.firstChild || !gs.communityCards[i]) return;
+      const card = renderCard(gs.communityCards[i], true);
+      slot.appendChild(card);
+      const delay = gs.street === 'flop' ? i * 55 : 0;
+      dealCard(card, delay, true);
+    });
+  }
+
+  function animate(node, frames, options) {
+    if (reduceMotion.matches || !node.animate) return;
+    return node.animate(frames, options);
+  }
+
+  function dealCard(card, delay, faceUp) {
+    if (reduceMotion.matches || !card.animate) return;
+    const duration = 245;
+    const target = card.getBoundingClientRect();
+    const back = renderCard(null, false);
+    back.style.width = target.width + 'px';
+    fly(back, el.deck, card, duration, delay);
+    const showAt = delay + duration;
+    const reveal = faceUp ? 125 : 0;
+    animate(card, [
+      { opacity: 0, transform: faceUp ? 'rotateY(90deg)' : 'none' },
+      { opacity: 1, transform: 'none' }
+    ], { delay: showAt, duration: reveal, fill: 'backwards', easing: 'ease-out' });
+    readyAt = Math.max(readyAt, performance.now() + showAt + reveal);
+  }
+
+  function fly(node, from, to, duration, delay) {
+    const plane = el.motionLayer.getBoundingClientRect();
+    const start = from.getBoundingClientRect();
+    const end = to.getBoundingClientRect();
+    node.style.visibility = 'hidden';
+    el.motionLayer.appendChild(node);
+    const width = node.getBoundingClientRect().width;
+    const height = node.getBoundingClientRect().height;
+    node.style.left = (start.left + (start.width - width) / 2 - plane.left) + 'px';
+    node.style.top = (start.top + (start.height - height) / 2 - plane.top) + 'px';
+    const dx = end.left + end.width / 2 - start.left - start.width / 2;
+    const dy = end.top + end.height / 2 - start.top - start.height / 2;
+    node.style.visibility = '';
+    const motion = animate(node, [
+      { transform: 'translate(0, 0) scale(.72) rotate(-12deg)', opacity: 0 },
+      { opacity: 1, offset: .19 },
+      { transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(1)', opacity: 1 }
+    ], { duration: duration, delay: delay || 0, fill: 'backwards', easing: 'cubic-bezier(.2,.65,.25,1)' });
+    if (motion) motion.finished.then(function () { node.remove(); }, function () { node.remove(); });
+    else node.remove();
+  }
+
+  function sendChip(from, to, delay) {
+    if (reduceMotion.matches || !el.motionLayer.animate) return;
+    const chip = document.createElement('span');
+    chip.className = 'chip-icon';
+    fly(chip, from, to, 250, delay);
+  }
+
+  function collectBetMotion() {
+    seats.forEach(function (seat) {
+      if (!seat.bet.hidden) sendChip(seat.bet, el.potDisplay);
+    });
+  }
+
+  function renderAll() {
+    const gs = game.gs;
+    if (!gs) return;
+    seats.forEach(function (seat, i) {
+      const p = game.players[i];
+      const winner = gs.result && gs.result.potAwards.some(function (pot) { return pot.winners.includes(p.id); });
+      seat.node.classList.toggle('active', !gs.handComplete && (thinking === i || (i === 0 && currentLegal !== null)));
+      seat.node.classList.toggle('folded', p.folded);
+      seat.node.classList.toggle('eliminated', p.eliminated);
+      seat.node.classList.toggle('winner', Boolean(winner));
+      seat.stack.textContent = '¥' + p.stack;
+      seat.bet.hidden = p.streetContribution <= 0 || gs.handComplete;
+      seat.betAmount.textContent = '¥' + p.streetContribution;
+      seat.status.className = 'status';
+      if (winner) {
+        seat.status.textContent = '获胜';
+        seat.status.classList.add('win');
+      } else if (p.eliminated) {
+        seat.status.textContent = '已淘汰';
+      } else if (p.folded) {
+        seat.status.textContent = '弃牌';
+      } else if (p.allIn) {
+        seat.status.textContent = '全下';
+        seat.status.classList.add('allin');
+      } else if (thinking === i) {
+        seat.status.textContent = '思考中';
+      } else if (i === 0 && currentLegal) {
+        seat.status.textContent = '轮到你了';
+      } else {
+        seat.status.textContent = lastActions.get(i) || '';
+      }
+    });
+    renderPots(gs);
+    const street = gs.handComplete && gs.result.showdown ? 'showdown' : gs.street;
+    let past = true;
+    el.streetTrack.querySelectorAll('li').forEach(function (step) {
+      const current = step.dataset.street === street;
+      if (current) step.setAttribute('aria-current', 'step');
+      else step.removeAttribute('aria-current');
+      step.classList.toggle('past', !current && past);
+      if (current) past = false;
+    });
+    renderInfoBar(gs);
+    if (currentLegal && game.teaching) renderTeaching(currentLegal);
+    else el.teachBox.hidden = true;
   }
 
   function renderPots(gs) {
-    // 计算当前展示的底池：已归集的 potList + 本轮未归集下注
-    let liveBets = 0;
-    game.players.forEach(function (p) { liveBets += p.streetContribution; });
-    let potTotal = 0;
-    gs.potList.forEach(function (pt) { potTotal += pt.amount; });
-    const grand = potTotal + liveBets;
-
-    let html = '<div class="main-pot"><span class="coin">●</span> 底池 ¥' + grand + '</div>';
-    if (gs.potList.length > 1) {
-      const parts = gs.potList.map(function (pt) {
-        return pt.label + ' ¥' + pt.amount + '（' + pt.eligibleIds.map(nameById).join('/') + '）';
-      });
-      html += '<div class="side-pots">' + parts.join('　') + '</div>';
+    el.potAmount.textContent = '¥' + potGrand(gs);
+    el.sidePots.hidden = gs.potList.length < 2;
+    if (!el.sidePots.hidden) {
+      el.sidePots.textContent = gs.potList.map(function (pt) {
+        return pt.label + ' ¥' + pt.amount;
+      }).join(' · ');
+      el.sidePots.title = gs.potList.map(function (pt) {
+        return pt.label + '：' + pt.eligibleIds.map(nameById).join('、');
+      }).join(' / ');
     }
-    el.potDisplay.innerHTML = html;
   }
 
   function renderInfoBar(gs) {
     const you = game.players[0];
-    const toCall = currentLegal ? currentLegal.toCall : Math.max(0, gs.currentBet - you.streetContribution);
+    const toCall = Math.max(0, gs.currentBet - you.streetContribution);
     el.infoBar.innerHTML =
-      kv('当前阶段', streetName(gs.street)) +
-      kv('当前底池', '¥' + potGrand(gs)) +
-      kv('需跟注', '¥' + toCall) +
-      kv('最低加注到', '¥' + (currentLegal ? currentLegal.minRaiseTo : gs.currentBet + gs.minimumRaiseIncrement)) +
-      kv('你本轮投入', '¥' + you.streetContribution) +
-      kv('你本手投入', '¥' + you.totalContribution) +
-      kv('你剩余筹码', '¥' + you.stack) +
-      kv('行动玩家', gs.currentPlayerIndex >= 0 ? game.players[gs.currentPlayerIndex].name : '-');
+      kv('需跟注', you.folded || you.eliminated || you.allIn ? '—' : '¥' + Math.min(toCall, you.stack)) +
+      kv('最低加注到', currentLegal && currentLegal.canRaise ? '¥' + currentLegal.minRaiseTo : '—') +
+      kv('本轮投入', '¥' + you.streetContribution) +
+      kv('本手投入', '¥' + you.totalContribution);
+  }
+
+  function setTurnState(text, active) {
+    if (el.turnState.textContent !== text) el.turnState.textContent = text;
+    el.turnState.closest('.action-box').classList.toggle('is-your-turn', Boolean(active));
+  }
+
+  function presentResult(p) {
+    disableControls();
+    thinking = -1;
+    lastActions.clear();
+    collectBetMotion();
+    const winners = new Map();
+    p.results.potAwards.forEach(function (pot) {
+      const awards = pot.awards || [{ id: pot.winners[0], amount: pot.amount }];
+      awards.forEach(function (award) {
+        winners.set(award.id, (winners.get(award.id) || 0) + award.amount);
+      });
+    });
+    seats.forEach(function (seat, i) {
+      const player = game.players[i];
+      seat.node.classList.toggle('showdown', Boolean(p.results.evals && p.results.evals[player.id]));
+      if (i !== 0 && p.results.evals && p.results.evals[player.id]) {
+        player.holeCards.forEach(function (card, j) {
+          const face = renderCard(card, true);
+          seat.cards.children[j].replaceWith(face);
+          animate(face, [{ transform: 'rotateY(90deg)', opacity: 0 }, { transform: 'none', opacity: 1 }],
+            { duration: 230, delay: j * 65, fill: 'backwards', easing: 'ease-out' });
+        });
+      }
+      if (winners.has(player.id)) sendChip(el.potDisplay, seat.plate, 180);
+    });
+    renderAll();
+    renderScores();
+    renderHistory();
+    setTurnState('本手已结束');
+    el.controls.hidden = true;
+    el.handSummary.hidden = false;
+    el.summaryWinners.textContent = Array.from(winners, function (entry) {
+      const player = playerById(entry[0]);
+      return (player.type === 'human' ? '你赢得' : player.name + ' 赢得') + ' ¥' + entry[1];
+    }).join(' · ');
+    el.btnNextHand.hidden = game.players.filter(function (player) { return !player.eliminated; }).length < 2;
   }
 
   // -------------------- 行动控制 --------------------
@@ -210,13 +375,16 @@ const UI = (function () {
     el.btnCheckCall.addEventListener('click', function () {
       doAction(currentLegal && currentLegal.canCheck ? 'check' : 'call');
     });
-    el.btnRaise.addEventListener('click', function () { doAction('raise', raiseTo); });
+    el.btnRaise.addEventListener('click', function () {
+      setRaiseTo(Number(el.raiseInput.value));
+      doAction('raise', Number(el.raiseInput.value));
+    });
     el.btnAllin.addEventListener('click', function () { doAction('allin'); });
 
     el.raiseSlider.addEventListener('input', function () { setRaiseTo(parseInt(el.raiseSlider.value, 10)); });
-    el.raiseInput.addEventListener('input', function () {
-      let v = parseInt(el.raiseInput.value, 10);
-      if (!isNaN(v)) setRaiseTo(v);
+    el.raiseInput.addEventListener('change', function () { setRaiseTo(Number(el.raiseInput.value)); });
+    el.btnResult.addEventListener('click', function () {
+      if (game.gs && game.gs.result) showResult(game.gs, game.gs.result);
     });
 
     el.quickSizes.addEventListener('click', function (e) {
@@ -227,6 +395,7 @@ const UI = (function () {
   }
 
   function doAction(action, amount) {
+    if (!currentLegal) return;
     disableControls();
     game.humanAction(action, amount);
   }
@@ -240,14 +409,14 @@ const UI = (function () {
 
     // Check / Call 按钮
     if (legal.canCheck) {
-      el.btnCheckCall.textContent = '过牌 Check';
+      el.btnCheckCall.textContent = '过牌';
       el.btnCheckCall.disabled = false;
     } else if (legal.actions.indexOf('call') >= 0) {
       const callAmt = Math.min(legal.toCall, you.stack);
-      el.btnCheckCall.textContent = '跟注 ¥' + callAmt + (callAmt >= you.stack ? ' (All-in)' : '');
+      el.btnCheckCall.textContent = '跟注 ¥' + callAmt + (callAmt >= you.stack ? '（全下）' : '');
       el.btnCheckCall.disabled = false;
     } else {
-      el.btnCheckCall.textContent = '跟注 Call';
+      el.btnCheckCall.textContent = '跟注';
       el.btnCheckCall.disabled = true;
       el.btnCheckCall.title = legal.reasons.call || '';
     }
@@ -256,34 +425,37 @@ const UI = (function () {
     el.btnRaise.disabled = !legal.canRaise;
     el.raiseSlider.disabled = !legal.canRaise;
     el.raiseInput.disabled = !legal.canRaise;
+    el.quickSizes.querySelectorAll('[data-frac]').forEach(function (button) { button.disabled = !legal.canRaise; });
     el.reason.textContent = legal.canRaise ? '' : ('加注不可用：' + (legal.reasons.raise || '筹码不足'));
     if (legal.canRaise) {
       el.raiseSlider.min = legal.minRaiseTo;
       el.raiseSlider.max = legal.maxRaiseTo;
+      el.raiseInput.min = legal.minRaiseTo;
+      el.raiseInput.max = legal.maxRaiseTo;
       setRaiseTo(legal.minRaiseTo);
     }
 
     // All-in
     el.btnAllin.disabled = legal.actions.indexOf('allin') < 0;
-    el.btnAllin.textContent = 'All-in ¥' + (legal.allInTo || you.stack + you.streetContribution);
+    el.btnAllin.textContent = '全下 ¥' + (legal.allInTo || you.stack + you.streetContribution);
   }
 
   function setRaiseTo(v) {
     if (!currentLegal || !currentLegal.canRaise) return;
-    v = Math.max(currentLegal.minRaiseTo, Math.min(currentLegal.maxRaiseTo, v));
-    raiseTo = v;
+    v = Math.max(currentLegal.minRaiseTo, Math.min(currentLegal.maxRaiseTo, Math.trunc(v) || 0));
     el.raiseSlider.value = v;
     el.raiseInput.value = v;
     el.btnRaise.textContent = '加注到 ¥' + v;
   }
 
   function applyQuickSize(frac) {
-    const gs = game.gs; const you = game.players[0];
+    if (!currentLegal || !currentLegal.canRaise) return;
+    const gs = game.gs;
     const pot = potGrand(gs);
     const toCall = currentLegal.toCall;
     let target;
-    if (frac === 'allin') { setRaiseTo(currentLegal.maxRaiseTo); return; }
-    if (frac === '2.5bb') { target = Math.round(gs.bigBlind * 2.5); }
+    if (frac === 'max') { target = currentLegal.maxRaiseTo; }
+    else if (frac === '2.5bb') { target = Math.round(gs.bigBlind * 2.5); }
     else if (frac === '3bb') { target = Math.round(gs.bigBlind * 3); }
     else {
       const f = parseFloat(frac);
@@ -295,6 +467,14 @@ const UI = (function () {
   }
 
   function disableControls() {
+    window.clearTimeout(controlsTimer);
+    currentLegal = null;
+    el.reason.textContent = '';
+    el.btnCheckCall.textContent = '过牌 / 跟注';
+    el.btnRaise.textContent = '加注';
+    el.btnAllin.textContent = '全下';
+    el.raiseInput.value = 0;
+    el.quickSizes.querySelectorAll('[data-frac]').forEach(function (button) { button.disabled = true; });
     [el.btnFold, el.btnCheckCall, el.btnRaise, el.btnAllin, el.raiseSlider, el.raiseInput].forEach(function (b) {
       b.disabled = true;
     });
@@ -302,8 +482,7 @@ const UI = (function () {
 
   // -------------------- 教学面板 --------------------
   function renderTeaching(legal) {
-    if (!game.teaching) { el.teachBox.style.display = 'none'; return; }
-    el.teachBox.style.display = '';
+    el.teachBox.hidden = false;
     const gs = game.gs; const you = game.players[0];
     const pot = potGrand(gs);
     const toCall = legal.toCall;
@@ -363,8 +542,9 @@ const UI = (function () {
     if (!gs) return;
     const lines = gs.actionHistory.slice(-40).map(function (a) {
       const name = a.playerName || (a.playerIndex != null ? game.players[a.playerIndex].name : '');
-      return '<div class="line"><span class="st">[' + streetName(a.street) + ']</span> ' +
-        escapeHtml(name) + ' — ' + escapeHtml(a.label) + '</div>';
+      const amount = a.amount > 0 && (a.type === 'blind' || a.type === 'call') ? ' ¥' + a.amount : '';
+      return '<div class="line"><span class="st">' + streetName(a.street) + '</span><b>' +
+        escapeHtml(name) + '</b><span>' + escapeHtml(a.label) + amount + '</span></div>';
     }).join('');
     el.historyLog.innerHTML = lines;
     el.historyLog.scrollTop = el.historyLog.scrollHeight;
@@ -380,7 +560,7 @@ const UI = (function () {
     if (results.showdown && results.evals) {
       html += '<h4>摊牌牌型</h4>';
       game.players.forEach(function (p) {
-        if (p.folded || p.eliminated || !results.evals[p.id]) return;
+        if (!results.evals[p.id]) return;
         const ev = results.evals[p.id];
         const best = ev.cards.map(function (c) { return Cards.cardSVG(c, { w: 36, h: 50 }); }).join('');
         html += '<div class="showdown-hand">' + (p.avatar || '') + ' <b>' + escapeHtml(p.name) + '</b>：' + best + ' <span>' + ev.name + '</span></div>';
@@ -417,46 +597,40 @@ const UI = (function () {
 
     html += '<div style="margin-top:14px;display:flex;gap:8px">' +
       '<button class="btn" id="verifyThisHand">验证本手</button>' +
-      '<button class="btn primary" id="nextHandBtn">下一手</button>' +
+      (el.btnNextHand.hidden ? '' : '<button class="btn primary" id="nextHandBtn">开始下一手</button>') +
       '</div></div>';
 
     openModal('本手结算', html);
-    document.getElementById('nextHandBtn').addEventListener('click', function () {
-      closeModal(); Main.nextHand();
-    });
+    const nextHandBtn = document.getElementById('nextHandBtn');
+    if (nextHandBtn) nextHandBtn.addEventListener('click', function () { closeModal(); Main.nextHand(); });
     document.getElementById('verifyThisHand').addEventListener('click', function () {
       const rec = game.history[game.history.length - 1];
       Main.verifyHand(rec);
     });
   }
 
-  function showGameOver(winner) {
-    openModal('比赛结束', '<div class="body"><h4>🏆 ' + (winner ? escapeHtml(winner.name) : '?') +
-      ' 赢得全部筹码！</h4><p>可点击顶部「重新开始整场」再来一局。</p>' +
-      '<div style="margin-top:12px"><button class="btn primary" id="restartBtn">重新开始整场</button></div></div>');
-    document.getElementById('restartBtn').addEventListener('click', function () { closeModal(); Main.restart(); });
-  }
-
   // -------------------- 弹窗工具 --------------------
   function openModal(title, bodyHtml) {
     el.modalTitle.textContent = title;
     el.modalBody.innerHTML = bodyHtml;
-    el.modalMask.classList.add('show');
+    if (!el.modalMask.open) el.modalMask.showModal();
+    el.modalMask.scrollTop = 0;
+    el.modalClose.focus({ preventScroll: true });
   }
-  function closeModal() { el.modalMask.classList.remove('show'); }
+  function closeModal() { el.modalMask.close(); }
 
   // -------------------- 工具 --------------------
   function potGrand(gs) {
     let t = 0;
     gs.potList.forEach(function (pt) { t += pt.amount; });
-    game.players.forEach(function (p) { t += p.streetContribution; });
+    if (!gs.handComplete) game.players.forEach(function (p) { t += p.streetContribution; });
     return t;
   }
   function nameById(id) { const p = playerById(id); return p ? p.name : id; }
   function playerById(id) { for (let i = 0; i < game.players.length; i++) if (game.players[i].id === id) return game.players[i]; return null; }
   function streetName(s) { return { preflop: '翻牌前', flop: '翻牌', turn: '转牌', river: '河牌', showdown: '摊牌' }[s] || s; }
   function actionCn(a) { return { fold: '弃牌', check: '过牌', call: '跟注', raise: '加注', allin: 'All-in' }[a] || a; }
-  function kv(k, v) { return '<div class="k">' + k + '</div><div class="v">' + v + '</div>'; }
+  function kv(k, v) { return '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>'; }
   function row(k, v) { return '<div class="row"><span class="k">' + k + '</span><span>' + v + '</span></div>'; }
   function short(s) { return s ? (s.slice(0, 10) + '…' + s.slice(-6)) : '-'; }
   function escapeHtml(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
