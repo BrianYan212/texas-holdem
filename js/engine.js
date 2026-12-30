@@ -218,11 +218,10 @@ const Engine = (function () {
         buttonIndex: game.buttonIndex
       });
 
-      // 设置首个行动者（大盲后一位 = UTG）
-      gs.currentPlayerIndex = firstToActPreflop(gs, positions);
       gs.lastAggressorIndex = positions.bb; // 大盲视为初始完整下注
       emit('street', { street: 'preflop', gs: gs });
-      advanceToActor(gs);
+      // 从大盲之后查找首个行动者。单挑时下一位是按钮（小盲）。
+      advanceToActor(gs, positions.bb);
       return gs;
     };
 
@@ -306,14 +305,6 @@ const Engine = (function () {
       return pos;
     }
 
-    function firstToActPreflop(gs, positions) {
-      if (positions.heads) {
-        // 单挑翻牌前：按钮（=小盲）先行动
-        return positions.button;
-      }
-      // 多人：大盲后一位
-      return nextAliveIndex(positions.bb);
-    }
     function firstToActPostflop(gs, positions) {
       if (positions.heads) {
         // 单挑翻牌后：大盲（非按钮）先行动
@@ -333,7 +324,7 @@ const Engine = (function () {
 
     // -------------------- 行动推进 --------------------
     // 找到下一个需要行动的玩家；若本轮结束则进入下一阶段
-    function advanceToActor(gs) {
+    function advanceToActor(gs, fromIndex = gs.currentPlayerIndex) {
       if (gs.handComplete) return;
 
       // 仅剩一名未弃牌 -> 立即结束
@@ -348,8 +339,7 @@ const Engine = (function () {
       }
 
       // 找到下一个可行动玩家
-      let idx = gs.currentPlayerIndex;
-      idx = findNextToAct(gs, idx);
+      const idx = findNextToAct(gs, fromIndex);
       if (idx === -1) {
         // 无人可行动 -> 进入下一阶段（可能全 all-in）
         return nextStreet(gs);
